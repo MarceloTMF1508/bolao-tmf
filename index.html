@@ -1,70 +1,928 @@
--- ============================================================
---  BOLÃO TMF / TEM AGRO  ·  Setup do banco (Supabase / Postgres)
---  Cole tudo no SQL Editor do Supabase e clique em RUN.
--- ============================================================
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bolão TMF / TEM AGRO</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=Archivo+Black&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#0D1117; --surface:#151C2A; --surface2:#1B2435; --border:#27314A;
+  --text:#E8EDF6; --muted:#93A0B8;
+  --green:#2BD96A; --green-dark:#0F7A3C;
+  --gold:#FFC93C; --silver:#C9D3E0; --bronze:#D9985F;
+  --red:#FF5A5A; --blue:#4C9AFF;
+  --radius:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font-family:'Archivo',system-ui,-apple-system,sans-serif;min-height:100vh;
+  background-image:radial-gradient(900px 380px at 50% -120px, rgba(43,217,106,.13), transparent 70%);}
+.wrap{max-width:780px;margin:0 auto;padding:16px 14px 90px}
+h1,h2,h3{font-family:'Archivo Black','Archivo',sans-serif;letter-spacing:.3px}
 
--- ---------- 1. PARTICIPANTES ----------
-create table if not exists participantes (
-  id         bigint generated always as identity primary key,
-  nome       text not null,
-  senha_hash text not null,
-  criado_em  timestamptz not null default now()
-);
+/* ---------- header ---------- */
+.topo{text-align:center;padding:18px 0 6px}
+.topo .bola{font-size:42px;display:block;margin-bottom:4px}
+.topo h1{font-size:clamp(22px,6vw,32px);text-transform:uppercase}
+.topo h1 span{color:var(--green)}
+.topo p{color:var(--muted);font-size:14px;margin-top:4px}
+/* logos das empresas no cabeçalho */
+.logos{display:flex;justify-content:center;align-items:center;gap:14px;margin-bottom:10px;flex-wrap:wrap}
+.logo-emp{height:54px;max-width:170px;object-fit:contain;background:#fff;border-radius:10px;padding:6px 10px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.logo-sep{font-size:22px;color:var(--muted);font-weight:900;font-family:'Archivo Black'}
+.userbar{display:flex;justify-content:center;align-items:center;gap:10px;margin:10px 0 2px;flex-wrap:wrap}
+.chip{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--muted)}
+.chip b{color:var(--green)}
 
--- ---------- 2. JOGOS ----------
-create table if not exists jogos (
-  id        bigint generated always as identity primary key,
-  fase      text not null,            -- grupos | dezesseis | oitavas | quartas | semi | terceiro | final
-  grupo     text,                     -- ex.: 'A' (só na fase de grupos)
-  time1     text not null,
-  time2     text not null,
-  band1     text default '❓',         -- emoji da bandeira (usado no mata-mata)
-  band2     text default '❓',
-  data_hora timestamptz not null,     -- data e hora do jogo (palpites fecham aqui)
-  placar1   int,                      -- resultado real (preenchido pelo admin)
-  placar2   int,
-  definido  boolean not null default true,   -- false = "a definir" (esconde o jogo)
-  encerrado boolean not null default false   -- true = jogo pontuado
-);
+/* ---------- tabs ---------- */
+.tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 18px;position:sticky;top:0;z-index:20;
+  background:linear-gradient(var(--bg) 80%, transparent);padding:10px 0}
+.tab{background:var(--surface);border:1px solid var(--border);color:var(--muted);border-radius:999px;
+  padding:9px 16px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
+.tab.ativa{background:var(--green);border-color:var(--green);color:#06210F}
+.tab:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 
--- ---------- 3. PALPITES ----------
-create table if not exists palpites (
-  id              bigint generated always as identity primary key,
-  jogo_id         bigint not null references jogos(id) on delete cascade,
-  participante_id bigint not null references participantes(id) on delete cascade,
-  p1              int not null,
-  p2              int not null,
-  atualizado_em   timestamptz not null default now(),
-  unique (jogo_id, participante_id)   -- 1 palpite por pessoa por jogo (necessário p/ o "salvar")
-);
+/* ---------- cards / sections ---------- */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;margin-bottom:14px}
+.card h2{font-size:17px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.muted{color:var(--muted);font-size:13px}
+.hidden{display:none!important}
 
--- índices auxiliares (opcional, ajuda no ranking)
-create index if not exists idx_palpites_jogo on palpites(jogo_id);
-create index if not exists idx_palpites_part on palpites(participante_id);
+/* ---------- login ---------- */
+.login-card{max-width:400px;margin:14px auto}
+.login-card .escudo{font-size:40px;text-align:center;display:block;margin-bottom:8px}
+.login-card h2{text-align:center;justify-content:center}
+.login-card p{text-align:center;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px;font-weight:700}
+input[type=text],input[type=password],input[type=number],input[type=datetime-local],select{
+  width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);
+  padding:11px 12px;font-size:15px;font-family:inherit}
+input:focus,select:focus{outline:2px solid var(--green);outline-offset:1px;border-color:transparent}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:none;border-radius:10px;
+  padding:12px 18px;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit;transition:.15s;width:100%}
+.btn-verde{background:var(--green);color:#06210F}
+.btn-verde:hover{filter:brightness(1.08)}
+.btn-fantasma{background:transparent;color:var(--muted);border:1px solid var(--border)}
+.btn-mini{width:auto;padding:8px 14px;font-size:13px}
+.btn-dourado{background:var(--gold);color:#3A2A00}
+.btn-vermelho{background:transparent;border:1px solid var(--red);color:var(--red)}
+.link-btn{background:none;border:none;color:var(--green);cursor:pointer;font-size:13px;font-family:inherit;
+  text-decoration:underline;margin-top:12px;display:block;text-align:center;width:100%}
+.aviso{border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+.aviso-erro{background:rgba(255,90,90,.12);border:1px solid rgba(255,90,90,.4);color:#FFB3B3}
+.aviso-ok{background:rgba(43,217,106,.1);border:1px solid rgba(43,217,106,.35);color:#9BEFBD}
 
--- ============================================================
---  4. SEGURANÇA (RLS)
---  O app usa a chave anon direto no navegador, então o "anon"
---  precisa poder ler e gravar. As políticas abaixo liberam tudo.
---  (Adequado para um bolão entre colegas — veja a observação no chat.)
--- ============================================================
-alter table participantes enable row level security;
-alter table jogos         enable row level security;
-alter table palpites      enable row level security;
+/* ---------- stats ---------- */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 8px;text-align:center}
+.stat .num{font-family:'Archivo Black';font-size:26px;color:var(--green)}
+.stat .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-top:2px}
 
-create policy "bolao_part_all" on participantes for all using (true) with check (true);
-create policy "bolao_jogos_all" on jogos        for all using (true) with check (true);
-create policy "bolao_palp_all" on palpites      for all using (true) with check (true);
+/* ---------- filtros ---------- */
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.filtro{background:var(--surface);border:1px solid var(--border);color:var(--muted);border-radius:999px;
+  padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+.filtro.ativa{background:var(--surface2);border-color:var(--green);color:var(--green)}
+.filtros select{width:auto;padding:7px 10px;font-size:13px;border-radius:999px}
 
--- ============================================================
---  5. EXEMPLO de jogos (apague e troque pelos seus)
---  fase de grupos: definido=true. mata-mata: definido=false até sair o classificado.
--- ============================================================
-insert into jogos (fase, grupo, time1, time2, data_hora, definido) values
-  ('grupos','A','Brasil','México',       '2026-06-11 16:00-03', true),
-  ('grupos','A','Canadá','Marrocos',     '2026-06-11 19:00-03', true),
-  ('grupos','B','Argentina','Croácia',   '2026-06-12 16:00-03', true);
+/* ---------- jogo card ---------- */
+.dia-titulo{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1.2px;
+  font-weight:800;margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
+.dia-titulo::after{content:'';flex:1;height:1px;background:var(--border)}
+.jogo{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:10px}
+.jogo-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.badge{font-size:11px;font-weight:800;letter-spacing:.5px;border-radius:6px;padding:3px 8px;text-transform:uppercase}
+.b-grupos{background:rgba(76,154,255,.15);color:var(--blue)}
+.b-mata{background:rgba(255,201,60,.15);color:var(--gold)}
+.b-final{background:rgba(255,90,90,.18);color:#FF8E8E}
+.jogo-hora{font-size:12px;color:var(--muted)}
+.placar-linha{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin:6px 0}
+.time{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.time .bandeira{width:64px;height:43px;object-fit:cover;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.45);display:block}
+.time .bandeira-wrap{display:flex;justify-content:center;align-items:center;min-height:43px}
+.time .bandeira-placeholder{width:64px;height:43px;border-radius:6px;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:22px}
+.time .nome{font-size:13px;font-weight:700;line-height:1.2;max-width:100px}
+.placar-meio{display:flex;flex-direction:column;align-items:center;gap:6px}
+.placar-inputs{display:flex;align-items:center;gap:7px}
+.placar-input{width:58px;height:58px;text-align:center;font-size:26px;font-weight:900;font-family:'Archivo Black';
+  background:var(--bg);border:2px solid var(--border);border-radius:12px;color:var(--text);-moz-appearance:textfield}
+.placar-input::-webkit-outer-spin-button,.placar-input::-webkit-inner-spin-button{-webkit-appearance:none}
+.placar-input:focus{border-color:var(--green)}
+.placar-input:disabled{opacity:.55}
+.placar-x{font-size:20px;color:var(--muted);font-weight:900}
+.placar-final{width:58px;height:58px;display:flex;align-items:center;justify-content:center;font-size:26px;
+  font-weight:900;font-family:'Archivo Black';background:var(--green-dark);border-radius:12px;color:#fff}
+.btn-salvar{background:var(--green);color:#06210F;border:none;border-radius:9px;padding:8px 18px;
+  font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;transition:.15s;white-space:nowrap}
+.btn-salvar:hover{filter:brightness(1.1)}
+.btn-salvar:disabled{opacity:.5;cursor:default}
+.btn-salvar.salvo{background:var(--green-dark);color:#9BEFBD}
+.jogo-rodape{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap;min-height:26px}
+.status-salvo{font-size:12px;color:var(--green);font-weight:700}
+.status-trava{font-size:12px;color:var(--muted)}
+.pontos-pill{font-size:13px;font-weight:900;border-radius:999px;padding:4px 12px}
+.p10{background:var(--gold);color:#3A2A00}
+.p5{background:rgba(43,217,106,.2);color:var(--green)}
+.p3{background:rgba(76,154,255,.18);color:var(--blue)}
+.p1{background:var(--surface2);color:var(--muted)}
+.p0{background:rgba(255,90,90,.12);color:#FF9B9B}
+.meu-palpite{font-size:12px;color:var(--muted)}
 
--- exemplo de jogo de mata-mata ainda "a definir":
-insert into jogos (fase, time1, time2, band1, band2, data_hora, definido) values
-  ('final','A definir','A definir','❓','❓','2026-07-19 16:00-03', false);
+/* ---------- ranking ---------- */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);text-align:left;
+  padding:8px 8px;border-bottom:1px solid var(--border)}
+td{padding:10px 8px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:none}
+.pos{font-family:'Archivo Black';font-size:15px;width:42px}
+.pos-1{color:var(--gold)} .pos-2{color:var(--silver)} .pos-3{color:var(--bronze)}
+.pts{font-family:'Archivo Black';font-size:16px;color:var(--green);text-align:right}
+.tabela-scroll{overflow-x:auto}
+
+/* ---------- regras ---------- */
+.regra-linha{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
+.regra-linha:last-child{border-bottom:none}
+.regra-pts{font-family:'Archivo Black';font-size:18px;min-width:52px;text-align:center;border-radius:10px;padding:6px 4px}
+.regra-txt b{display:block;font-size:14px}
+.regra-txt span{font-size:12px;color:var(--muted)}
+
+/* ---------- admin ---------- */
+.admin-jogo{display:grid;grid-template-columns:1fr;gap:8px;padding:12px;background:var(--bg);
+  border:1px solid var(--border);border-radius:10px;margin-bottom:10px}
+.admin-jogo .linha1{display:flex;justify-content:space-between;font-size:13px;flex-wrap:wrap;gap:6px}
+.admin-placar{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
+.admin-placar input{width:60px;text-align:center}
+.admin-edit{display:grid;grid-template-columns:1fr 64px;gap:8px}
+.lista-part{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap}
+.lista-part:last-child{border-bottom:none}
+
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px;opacity:.7}
+@media(max-width:480px){
+  .placar-input,.placar-final{width:50px;height:50px;font-size:22px}
+  .time .bandeira{width:50px;height:34px}
+  .time .nome{font-size:12px;max-width:80px}
+  .logo-emp{height:44px;max-width:140px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="topo">
+    <div class="logos" id="logos">
+      <img class="logo-emp" id="logoTMF" alt="TMF Fibers" style="display:none">
+      <span class="logo-sep" id="logoSep" style="display:none">×</span>
+      <img class="logo-emp" id="logoTEM" alt="TEM AGRO" style="display:none">
+    </div>
+    <h1>Bolão <span>TMF / TEM AGRO</span></h1>
+    <p>Faça seus palpites e dispute com os colegas!</p>
+    <div class="userbar hidden" id="userbar">
+      <span class="chip">Logado como <b id="chipNome"></b></span>
+      <button class="btn btn-fantasma btn-mini" id="btnSair">Sair</button>
+    </div>
+  </header>
+
+  <!-- ================= LOGIN ================= -->
+  <section id="telaLogin">
+    <div class="card login-card">
+      <span class="escudo">⚽</span>
+      <h2 id="loginTitulo">Entrar no bolão</h2>
+      <p class="muted" id="loginSub">Digite seu nome e senha para acessar</p>
+      <label for="inNome">Seu nome</label>
+      <input type="text" id="inNome" maxlength="30" autocomplete="username" placeholder="Ex.: Marcelo">
+      <label for="inSenha">Senha</label>
+      <input type="password" id="inSenha" autocomplete="current-password" placeholder="••••••">
+      <div id="campoConfirma" class="hidden">
+        <label for="inSenha2">Confirmar senha</label>
+        <input type="password" id="inSenha2" placeholder="••••••">
+      </div>
+      <div id="loginAviso"></div>
+      <br>
+      <button class="btn btn-verde" id="btnEntrar">Entrar</button>
+      <button class="link-btn" id="btnTrocaModo">Primeira vez? Criar conta</button>
+    </div>
+  </section>
+
+  <!-- ================= APP ================= -->
+  <section id="telaApp" class="hidden">
+
+    <nav class="tabs">
+      <button class="tab ativa" data-aba="palpites">⚽ Palpites</button>
+      <button class="tab" data-aba="ranking">🏆 Ranking</button>
+      <button class="tab" data-aba="regras">📋 Regras</button>
+      <button class="tab" data-aba="admin">⚙️ Admin</button>
+    </nav>
+
+    <!-- ----- ABA PALPITES ----- -->
+    <div id="abaPalpites">
+      <div class="stats">
+        <div class="stat"><div class="num" id="stParticipantes">–</div><div class="lbl">Participantes</div></div>
+        <div class="stat"><div class="num" id="stJogos">–</div><div class="lbl">Jogos</div></div>
+        <div class="stat"><div class="num" id="stEncerrados">–</div><div class="lbl">Finalizados</div></div>
+      </div>
+      <div class="filtros">
+        <button class="filtro ativa" data-f="todos">Todos</button>
+        <button class="filtro" data-f="abertos">Abertos</button>
+        <button class="filtro" data-f="encerrados">Encerrados</button>
+        <select id="selFase">
+          <option value="">Todas as fases</option>
+          <option value="grupos">Fase de grupos</option>
+          <option value="dezesseis">16 avos</option>
+          <option value="oitavas">Oitavas</option>
+          <option value="quartas">Quartas</option>
+          <option value="semi">Semifinal</option>
+          <option value="terceiro">3º lugar</option>
+          <option value="final">Final</option>
+        </select>
+      </div>
+      <div id="listaJogos"><p class="muted">Carregando jogos...</p></div>
+    </div>
+
+    <!-- ----- ABA RANKING ----- -->
+    <div id="abaRanking" class="hidden">
+      <div class="card">
+        <h2>🏆 Classificação</h2>
+        <div class="tabela-scroll">
+          <table>
+            <thead><tr><th>#</th><th>Participante</th><th style="text-align:center">Exatos</th><th style="text-align:center">Palpites</th><th style="text-align:right">Pontos</th></tr></thead>
+            <tbody id="tbodyRanking"><tr><td colspan="5" class="muted">Carregando...</td></tr></tbody>
+          </table>
+        </div>
+        <br>
+        <button class="btn btn-fantasma btn-mini" id="btnCSV">⬇️ Exportar ranking (CSV)</button>
+      </div>
+      <div class="card">
+        <h2>👀 Palpites de todos</h2>
+        <p class="muted">Os palpites dos outros aparecem apenas depois que o jogo começa — nada de colar! 😄</p>
+        <br>
+        <select id="selJogoTodos"><option value="">Escolha um jogo iniciado/encerrado</option></select>
+        <div id="palpitesTodos"></div>
+      </div>
+    </div>
+
+    <!-- ----- ABA REGRAS ----- -->
+    <div id="abaRegras" class="hidden">
+      <div class="card">
+        <h2>📋 Pontuação base</h2>
+        <div class="regra-linha"><div class="regra-pts p10">+10</div><div class="regra-txt"><b>Placar exato</b><span>Inclui empate com placar certo. Ex.: chutou 1×1, acabou 1×1</span></div></div>
+        <div class="regra-linha"><div class="regra-pts p5">+5</div><div class="regra-txt"><b>Vencedor certo + mesmo saldo de gols</b><span>Ex.: chutou 2×0, acabou 3×1 (diferença de 2 nos dois)</span></div></div>
+        <div class="regra-linha"><div class="regra-pts p3">+3</div><div class="regra-txt"><b>Resultado correto</b><span>Acertou quem ganhou (ou o empate), mas não o placar/saldo</span></div></div>
+        <div class="regra-linha"><div class="regra-pts p1">+1</div><div class="regra-txt"><b>Placar invertido</b><span>Os números batem, mas os times estão trocados</span></div></div>
+        <div class="regra-linha"><div class="regra-pts p0">0</div><div class="regra-txt"><b>Errou o resultado</b><span>Não foi dessa vez!</span></div></div>
+      </div>
+      <div class="card">
+        <h2>✖️ Multiplicadores por fase</h2>
+        <table>
+          <thead><tr><th>Fase</th><th style="text-align:center">Mult.</th><th style="text-align:right">Placar exato vale</th></tr></thead>
+          <tbody id="tbodyMult"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <p class="muted">⏰ Palpites ficam abertos até o horário de início de cada jogo. Você não precisa fazer tudo de uma vez — volte antes de cada partida!</p>
+        <br>
+        <p class="muted">🔐 Cada participante cria sua conta com nome e senha. Só você pode alterar seus próprios palpites.</p>
+      </div>
+    </div>
+
+    <!-- ----- ABA ADMIN ----- -->
+    <div id="abaAdmin" class="hidden">
+      <div class="card login-card" id="adminLogin">
+        <span class="escudo">🔒</span>
+        <h2>Área do organizador</h2>
+        <p class="muted">Digite a senha para acessar</p>
+        <label for="inAdminSenha">Senha do admin</label>
+        <input type="password" id="inAdminSenha" placeholder="••••••">
+        <div id="adminAviso"></div>
+        <br>
+        <button class="btn btn-dourado" id="btnAdminEntrar">Entrar</button>
+      </div>
+
+      <div id="adminPainel" class="hidden">
+        <div class="card">
+          <div class="jogo-top"><h2 style="margin:0">⚙️ Modo admin ativo</h2>
+            <button class="btn btn-fantasma btn-mini" id="btnAdminSair">Sair do admin</button></div>
+        </div>
+        <div class="card">
+          <h2>📝 Registrar resultados</h2>
+          <p class="muted">Informe o placar e marque o jogo como encerrado para pontuar o bolão.</p><br>
+          <select id="selFaseAdmin">
+            <option value="grupos">Fase de grupos</option>
+            <option value="dezesseis">16 avos</option>
+            <option value="oitavas">Oitavas</option>
+            <option value="quartas">Quartas</option>
+            <option value="semi">Semifinal</option>
+            <option value="terceiro">3º lugar</option>
+            <option value="final">Final</option>
+          </select><br><br>
+          <div id="adminResultados"></div>
+        </div>
+        <div class="card">
+          <h2>🛠️ Editar times do mata-mata</h2>
+          <p class="muted">Atualize nomes, bandeiras (emoji) e data/hora dos classificados. Marque "definido" para liberar os palpites do jogo.</p><br>
+          <div id="adminMataMata"></div>
+        </div>
+        <div class="card">
+          <h2>👥 Participantes cadastrados</h2>
+          <div id="adminParticipantes"></div>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <footer>Bolão TMF / TEM AGRO · feito entre colegas ⚽</footer>
+</div>
+<script>
+/* ============================================================
+   LOGOS DAS EMPRESAS
+   Cole abaixo o base64 dos logos (igual você já faz nos outros apps).
+   Formato: 'data:image/png;base64,iVBORw0KGgo...'
+   Se deixar em branco (''), o app só mostra o título em texto.
+   ============================================================ */
+const LOGO_TMF = 'data:image/jpeg;base64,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';   // logo TMF Fibers
+const LOGO_TEM = 'data:image/jpeg;base64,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';   // logo TEM AGRO
+
+(function aplicarLogos(){
+  const t = document.getElementById('logoTMF');
+  const m = document.getElementById('logoTEM');
+  const sep = document.getElementById('logoSep');
+  let n = 0;
+  if (LOGO_TMF){ t.src = LOGO_TMF; t.style.display = ''; n++; }
+  if (LOGO_TEM){ m.src = LOGO_TEM; m.style.display = ''; n++; }
+  if (n === 2) sep.style.display = '';
+})();
+
+/* ============================================================
+   CONFIGURAÇÃO — preencha com os dados do SEU projeto Supabase
+   (Dashboard > Project Settings > API)
+   ============================================================ */
+const SUPABASE_URL  = 'https://fvemtpahyaaslbqqrnyq.supabase.co';        // ex.: https://xxxxxxxx.supabase.co
+const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ2ZW10cGFoeWFhc2xicXFybnlxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE1NDg0MTcsImV4cCI6MjA5NzEyNDQxN30.C5QGecxAJv9Wx4EXXkUjeW6Uv-7pVEGriPErBIYNo9g';   // anon public key
+const ADMIN_PASS    = 'Copa2026';                 // senha da área do organizador (troque!)
+
+const FASES = {
+  grupos:    { nome:'Fase de grupos', mult:1 },
+  dezesseis: { nome:'16 avos',        mult:2 },
+  oitavas:   { nome:'Oitavas',        mult:3 },
+  quartas:   { nome:'Quartas',        mult:4 },
+  terceiro:  { nome:'3º lugar',       mult:4 },
+  semi:      { nome:'Semifinal',      mult:5 },
+  final:     { nome:'Final',          mult:6 }
+};
+
+/* mapa time -> código ISO para flagcdn.com */
+const FLAG_ISO = {
+  'México':'mx','África do Sul':'za','Coreia do Sul':'kr','República Tcheca':'cz',
+  'Canadá':'ca','Bósnia e Herzegovina':'ba','Catar':'qa','Suíça':'ch',
+  'Brasil':'br','Marrocos':'ma','Haiti':'ht','Escócia':'gb-sct',
+  'Estados Unidos':'us','Paraguai':'py','Austrália':'au','Turquia':'tr',
+  'Alemanha':'de','Curaçau':'cw','Costa do Marfim':'ci','Equador':'ec',
+  'Holanda':'nl','Japão':'jp','Suécia':'se','Tunísia':'tn',
+  'Bélgica':'be','Egito':'eg','Irã':'ir','Nova Zelândia':'nz',
+  'Espanha':'es','Cabo Verde':'cv','Arábia Saudita':'sa','Uruguai':'uy',
+  'França':'fr','Senegal':'sn','Iraque':'iq','Noruega':'no',
+  'Argentina':'ar','Argélia':'dz','Áustria':'at','Jordânia':'jo',
+  'Portugal':'pt','RD Congo':'cd','Uzbequistão':'uz','Colômbia':'co',
+  'Inglaterra':'gb-eng','Croácia':'hr','Gana':'gh','Panamá':'pa'
+};
+
+function bandeira(nomeTime){
+  const iso = FLAG_ISO[nomeTime];
+  if (!iso) return '<div class="bandeira-placeholder">🏳</div>';
+  const url80  = 'https://flagcdn.com/w80/'  + iso + '.png';
+  const url160 = 'https://flagcdn.com/w160/' + iso + '.png';
+  return '<img class="bandeira" src="' + url80 + '" srcset="' + url160 + ' 2x" alt="' + nomeTime + '" loading="lazy">';
+}
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/* ---------- estado ---------- */
+let usuario = null;          // {id, nome}
+let jogos = [];              // todos os jogos
+let meusPalpites = {};       // jogo_id -> {p1,p2}
+let filtroStatus = 'todos';
+let filtroFase = '';
+let adminOK = false;
+let timersSalvar = {};
+
+/* ---------- armazenamento de sessão (com fallback) ---------- */
+const sessao = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return sessao._m ? sessao._m[k] : null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){ (sessao._m = sessao._m||{})[k]=v; } },
+  del(k){ try { localStorage.removeItem(k); } catch(e){ if(sessao._m) delete sessao._m[k]; } }
+};
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function hashSenha(txt){
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bolao26::'+txt));
+    return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  } catch(e){ return 'plain::'+txt; }
+}
+function aviso(el, msg, ok=false){
+  el.innerHTML = msg ? '<div class="aviso '+(ok?'aviso-ok':'aviso-erro')+'">'+esc(msg)+'</div>' : '';
+}
+function dataDia(d){
+  return new Date(d).toLocaleDateString('pt-BR',{weekday:'long', day:'2-digit', month:'2-digit'});
+}
+function dataHora(d){
+  return new Date(d).toLocaleTimeString('pt-BR',{hour:'2-digit', minute:'2-digit'});
+}
+function jogoIniciado(j){ return new Date(j.data_hora) <= new Date(); }
+function jogoAberto(j){ return j.definido && !j.encerrado && !jogoIniciado(j); }
+
+/* pontuação de um palpite */
+function calcPontos(p1, p2, r1, r2, fase){
+  const m = (FASES[fase] || {mult:1}).mult;
+  if (p1 === r1 && p2 === r2) return 10*m;
+  const sp = Math.sign(p1-p2), sr = Math.sign(r1-r2);
+  if (sp === sr){
+    if (sp !== 0 && (p1-p2) === (r1-r2)) return 5*m;
+    return 3*m;
+  }
+  if (p1 === r2 && p2 === r1) return 1*m;
+  return 0;
+}
+function classePontos(p, fase){
+  const m = (FASES[fase] || {mult:1}).mult;
+  if (p === 10*m) return 'p10';
+  if (p === 5*m)  return 'p5';
+  if (p === 3*m)  return 'p3';
+  if (p === 1*m)  return 'p1';
+  return 'p0';
+}
+
+/* ============================================================
+   LOGIN / CONTA
+   ============================================================ */
+let modoCriar = false;
+
+$('#btnTrocaModo').addEventListener('click', () => {
+  modoCriar = !modoCriar;
+  $('#campoConfirma').classList.toggle('hidden', !modoCriar);
+  $('#loginTitulo').textContent = modoCriar ? 'Criar conta' : 'Entrar no bolão';
+  $('#loginSub').textContent = modoCriar ? 'Escolha um nome e uma senha' : 'Digite seu nome e senha para acessar';
+  $('#btnEntrar').textContent = modoCriar ? 'Criar conta' : 'Entrar';
+  $('#btnTrocaModo').textContent = modoCriar ? 'Já tenho conta — entrar' : 'Primeira vez? Criar conta';
+  aviso($('#loginAviso'), '');
+});
+
+$('#btnEntrar').addEventListener('click', entrar);
+$('#inSenha').addEventListener('keydown', e => { if(e.key==='Enter' && !modoCriar) entrar(); });
+$('#inSenha2').addEventListener('keydown', e => { if(e.key==='Enter') entrar(); });
+
+async function entrar(){
+  const nome = $('#inNome').value.trim();
+  const senha = $('#inSenha').value;
+  const avisoEl = $('#loginAviso');
+  if (!nome || !senha) return aviso(avisoEl, 'Preencha nome e senha.');
+  $('#btnEntrar').disabled = true;
+  try {
+    const hash = await hashSenha(senha);
+    if (modoCriar){
+      if (senha.length < 4) return aviso(avisoEl, 'A senha precisa ter pelo menos 4 caracteres.');
+      if (senha !== $('#inSenha2').value) return aviso(avisoEl, 'As senhas não conferem.');
+      const { data: existe } = await db.from('participantes').select('id').ilike('nome', nome).maybeSingle();
+      if (existe) return aviso(avisoEl, 'Esse nome já está em uso. Escolha outro ou faça login.');
+      const { data, error } = await db.from('participantes')
+        .insert({ nome, senha_hash: hash }).select().single();
+      if (error) throw error;
+      iniciarSessao(data);
+    } else {
+      const { data, error } = await db.from('participantes').select('*').ilike('nome', nome).maybeSingle();
+      if (error) throw error;
+      if (!data) return aviso(avisoEl, 'Nome não encontrado. Toque em "Criar conta" se for sua primeira vez.');
+      if (data.senha_hash !== hash) return aviso(avisoEl, 'Senha incorreta.');
+      iniciarSessao(data);
+    }
+  } catch(e){
+    console.error(e);
+    aviso(avisoEl, 'Erro ao conectar. Verifique a configuração do Supabase.');
+  } finally {
+    $('#btnEntrar').disabled = false;
+  }
+}
+
+function iniciarSessao(p){
+  usuario = { id: p.id, nome: p.nome };
+  sessao.set('bolaoUser', JSON.stringify(usuario));
+  $('#telaLogin').classList.add('hidden');
+  $('#telaApp').classList.remove('hidden');
+  $('#userbar').classList.remove('hidden');
+  $('#chipNome').textContent = usuario.nome;
+  carregarTudo();
+}
+
+$('#btnSair').addEventListener('click', () => {
+  sessao.del('bolaoUser');
+  location.reload();
+});
+
+/* sessão salva */
+(function(){
+  const salvo = sessao.get('bolaoUser');
+  if (salvo){
+    try { iniciarSessao(JSON.parse(salvo)); } catch(e){}
+  }
+})();
+
+/* ============================================================
+   CARREGAMENTO E ABAS
+   ============================================================ */
+async function carregarTudo(){
+  await carregarJogos();
+  await carregarMeusPalpites();
+  await carregarStats();
+  renderJogos();
+  montarTabelaMult();
+}
+
+async function carregarJogos(){
+  const { data, error } = await db.from('jogos').select('*').order('data_hora').order('id');
+  if (error){ console.error(error); return; }
+  jogos = data || [];
+}
+
+async function carregarMeusPalpites(){
+  if (!usuario) return;
+  const { data, error } = await db.from('palpites').select('*').eq('participante_id', usuario.id);
+  if (error){ console.error(error); return; }
+  meusPalpites = {};
+  (data || []).forEach(p => meusPalpites[p.jogo_id] = p);
+}
+
+async function carregarStats(){
+  const { count: nPart } = await db.from('participantes').select('*', { count:'exact', head:true });
+  $('#stParticipantes').textContent = nPart ?? '–';
+  $('#stJogos').textContent = jogos.length;
+  $('#stEncerrados').textContent = jogos.filter(j => j.encerrado).length;
+}
+
+/* abas */
+$$('.tab').forEach(t => t.addEventListener('click', () => {
+  $$('.tab').forEach(x => x.classList.remove('ativa'));
+  t.classList.add('ativa');
+  const aba = t.dataset.aba;
+  $('#abaPalpites').classList.toggle('hidden', aba !== 'palpites');
+  $('#abaRanking').classList.toggle('hidden', aba !== 'ranking');
+  $('#abaRegras').classList.toggle('hidden', aba !== 'regras');
+  $('#abaAdmin').classList.toggle('hidden', aba !== 'admin');
+  if (aba === 'ranking') renderRanking();
+  if (aba === 'admin' && adminOK) renderAdmin();
+}));
+
+/* filtros */
+$$('.filtro').forEach(f => f.addEventListener('click', () => {
+  $$('.filtro').forEach(x => x.classList.remove('ativa'));
+  f.classList.add('ativa');
+  filtroStatus = f.dataset.f;
+  renderJogos();
+}));
+$('#selFase').addEventListener('change', e => { filtroFase = e.target.value; renderJogos(); });
+
+function montarTabelaMult(){
+  $('#tbodyMult').innerHTML = Object.entries(FASES).map(([k,f]) =>
+    '<tr><td>'+esc(f.nome)+'</td><td style="text-align:center">×'+f.mult+'</td>'+
+    '<td style="text-align:right"><b>'+(10*f.mult)+' pts</b></td></tr>').join('');
+}
+
+/* ============================================================
+   ABA PALPITES
+   ============================================================ */
+function badgeFase(j){
+  if (j.fase === 'grupos') return '<span class="badge b-grupos">Grupo '+esc(j.grupo)+'</span>';
+  if (j.fase === 'final' || j.fase === 'semi' || j.fase === 'terceiro')
+    return '<span class="badge b-final">'+esc(FASES[j.fase].nome)+'</span>';
+  return '<span class="badge b-mata">'+esc(FASES[j.fase].nome)+'</span>';
+}
+
+function renderJogos(){
+  let lista = jogos.slice();
+  if (filtroStatus === 'abertos')    lista = lista.filter(j => jogoAberto(j));
+  if (filtroStatus === 'encerrados') lista = lista.filter(j => j.encerrado);
+  if (filtroFase) lista = lista.filter(j => j.fase === filtroFase);
+
+  if (!lista.length){
+    $('#listaJogos').innerHTML = '<div class="card"><p class="muted">Nenhum jogo neste filtro.</p></div>';
+    return;
+  }
+  let html = '', diaAtual = '';
+  for (const j of lista){
+    const dia = dataDia(j.data_hora);
+    if (dia !== diaAtual){ diaAtual = dia; html += '<div class="dia-titulo">📅 '+esc(dia)+'</div>'; }
+    html += cardJogo(j);
+  }
+  $('#listaJogos').innerHTML = html;
+}
+
+function cardJogo(j){
+  const meu = meusPalpites[j.id];
+  const aberto = jogoAberto(j);
+  const iniciado = jogoIniciado(j);
+  let inputsHtml = '', rodape = '';
+
+  if (j.encerrado){
+    const placarHtml =
+      '<div class="placar-final">'+j.placar1+'</div>'+
+      '<span class="placar-x">×</span>'+
+      '<div class="placar-final">'+j.placar2+'</div>';
+    if (meu){
+      const pts = calcPontos(meu.p1, meu.p2, j.placar1, j.placar2, j.fase);
+      rodape = '<span class="meu-palpite">Seu palpite: <b>'+meu.p1+'×'+meu.p2+'</b></span>'+
+               '<span class="pontos-pill '+classePontos(pts, j.fase)+'">+'+pts+' pts</span>';
+    } else {
+      rodape = '<span class="meu-palpite">Você não palpitou neste jogo</span><span class="pontos-pill p0">0 pts</span>';
+    }
+    inputsHtml = '<div class="placar-inputs">'+placarHtml+'</div>';
+  } else if (!j.definido){
+    inputsHtml = '<div class="placar-inputs">'+
+      '<div class="placar-final" style="background:var(--surface2)">?</div>'+
+      '<span class="placar-x">×</span>'+
+      '<div class="placar-final" style="background:var(--surface2)">?</div>'+
+      '</div>';
+    rodape = '<span class="status-trava">⏳ Aguardando definição dos classificados</span>';
+  } else if (iniciado){
+    const v1 = meu ? meu.p1 : '–', v2 = meu ? meu.p2 : '–';
+    inputsHtml = '<div class="placar-inputs">'+
+      '<div class="placar-final" style="background:var(--surface2)">'+v1+'</div>'+
+      '<span class="placar-x">×</span>'+
+      '<div class="placar-final" style="background:var(--surface2)">'+v2+'</div>'+
+      '</div>';
+    rodape = '<span class="status-trava">🔒 Palpites encerrados — aguardando resultado</span>';
+  } else {
+    const v1 = meu !== undefined ? meu.p1 : '', v2 = meu !== undefined ? meu.p2 : '';
+    const jaSalvo = meu !== undefined;
+    inputsHtml =
+      '<div class="placar-inputs">'+
+        '<input class="placar-input" type="number" min="0" max="20" inputmode="numeric" data-jogo="'+j.id+'" data-lado="1" value="'+v1+'" placeholder="0">'+
+        '<span class="placar-x">×</span>'+
+        '<input class="placar-input" type="number" min="0" max="20" inputmode="numeric" data-jogo="'+j.id+'" data-lado="2" value="'+v2+'" placeholder="0">'+
+      '</div>'+
+      '<button class="btn-salvar'+(jaSalvo?' salvo':'')+'" data-acao="salvar" data-id="'+j.id+'">'+
+        (jaSalvo ? '✓ Salvo' : '💾 Salvar')+
+      '</button>';
+    rodape = '<span class="status-trava">⏰ Aberto até '+dataHora(j.data_hora)+'</span>'+
+             '<span class="status-salvo" id="salvo-'+j.id+'"></span>';
+  }
+
+  return '<div class="jogo" data-card="'+j.id+'">'+
+    '<div class="jogo-top">'+badgeFase(j)+'<span class="jogo-hora">'+esc(dataDia(j.data_hora))+' · '+dataHora(j.data_hora)+'</span></div>'+
+    '<div class="placar-linha">'+
+      '<div class="time"><div class="bandeira-wrap">'+bandeira(j.time1)+'</div><span class="nome">'+esc(j.time1)+'</span></div>'+
+      '<div class="placar-meio">'+inputsHtml+'</div>'+
+      '<div class="time"><div class="bandeira-wrap">'+bandeira(j.time2)+'</div><span class="nome">'+esc(j.time2)+'</span></div>'+
+    '</div>'+
+    '<div class="jogo-rodape">'+rodape+'</div></div>';
+}
+
+/* salvar palpite — auto-save com debounce ao digitar */
+$('#listaJogos').addEventListener('input', e => {
+  const inp = e.target;
+  if (!inp.classList.contains('placar-input')) return;
+  const id = Number(inp.dataset.jogo);
+  clearTimeout(timersSalvar[id]);
+  const btn = document.querySelector('[data-acao="salvar"][data-id="'+id+'"]');
+  if (btn){ btn.textContent = '…'; btn.classList.remove('salvo'); }
+  timersSalvar[id] = setTimeout(() => salvarPalpite(id), 700);
+});
+
+async function salvarPalpite(jogoId){
+  const j = jogos.find(x => x.id === jogoId);
+  if (!j || !jogoAberto(j)){ renderJogos(); return; }
+  const card = document.querySelector('[data-card="'+jogoId+'"]');
+  if (!card) return;
+  const i1 = card.querySelector('[data-lado="1"]');
+  const i2 = card.querySelector('[data-lado="2"]');
+  const btn = card.querySelector('[data-acao="salvar"]');
+  if (i1.value === '' || i2.value === ''){ if (btn){ btn.textContent = '💾 Salvar'; } return; }
+  const p1 = Math.max(0, Math.min(20, parseInt(i1.value, 10) || 0));
+  const p2 = Math.max(0, Math.min(20, parseInt(i2.value, 10) || 0));
+  if (btn){ btn.disabled = true; btn.textContent = '⏳...'; }
+  try {
+    const { data, error } = await db.from('palpites')
+      .upsert({ jogo_id: jogoId, participante_id: usuario.id, p1, p2, atualizado_em: new Date().toISOString() },
+              { onConflict: 'jogo_id,participante_id' })
+      .select().single();
+    if (error) throw error;
+    meusPalpites[jogoId] = data;
+    if (btn){ btn.textContent = '✓ Salvo'; btn.classList.add('salvo'); btn.disabled = false; }
+  } catch(e){
+    console.error(e);
+    if (btn){ btn.textContent = '⚠️ Erro'; btn.disabled = false; btn.classList.remove('salvo'); }
+  }
+}
+
+/* ============================================================
+   ABA RANKING
+   ============================================================ */
+let cacheRanking = null;
+
+async function renderRanking(){
+  $('#tbodyRanking').innerHTML = '<tr><td colspan="5" class="muted">Calculando...</td></tr>';
+  const [{ data: parts }, { data: palps }] = await Promise.all([
+    db.from('participantes').select('id, nome').order('nome'),
+    db.from('palpites').select('jogo_id, participante_id, p1, p2')
+  ]);
+  await carregarJogos();
+  const mapaJogos = {}; jogos.forEach(j => mapaJogos[j.id] = j);
+
+  const linhas = (parts || []).map(p => {
+    let pontos = 0, exatos = 0, feitos = 0;
+    (palps || []).forEach(pl => {
+      if (pl.participante_id !== p.id) return;
+      feitos++;
+      const j = mapaJogos[pl.jogo_id];
+      if (!j || !j.encerrado) return;
+      const pts = calcPontos(pl.p1, pl.p2, j.placar1, j.placar2, j.fase);
+      pontos += pts;
+      if (pl.p1 === j.placar1 && pl.p2 === j.placar2) exatos++;
+    });
+    return { nome: p.nome, pontos, exatos, feitos };
+  }).sort((a,b) => b.pontos - a.pontos || b.exatos - a.exatos || a.nome.localeCompare(b.nome));
+
+  cacheRanking = linhas;
+  const medalha = i => i===0 ? '🥇' : i===1 ? '🥈' : i===2 ? '🥉' : (i+1)+'º';
+  $('#tbodyRanking').innerHTML = linhas.length ? linhas.map((l,i) =>
+    '<tr><td class="pos pos-'+(i+1)+'">'+medalha(i)+'</td><td><b>'+esc(l.nome)+'</b></td>'+
+    '<td style="text-align:center">'+l.exatos+'</td><td style="text-align:center">'+l.feitos+'</td>'+
+    '<td class="pts">'+l.pontos+'</td></tr>').join('')
+    : '<tr><td colspan="5" class="muted">Nenhum participante ainda.</td></tr>';
+
+  montarSeletorPalpitesTodos();
+}
+
+$('#btnCSV').addEventListener('click', () => {
+  if (!cacheRanking) return;
+  let csv = 'Posicao;Participante;Placares exatos;Palpites feitos;Pontos\n';
+  cacheRanking.forEach((l,i) => csv += (i+1)+';'+l.nome+';'+l.exatos+';'+l.feitos+';'+l.pontos+'\n');
+  const blob = new Blob(['\uFEFF'+csv], { type:'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ranking-bolao-tmf-temagro.csv';
+  a.click();
+});
+
+/* palpites de todos (apenas jogos já iniciados) */
+function montarSeletorPalpitesTodos(){
+  const opcoes = jogos.filter(j => jogoIniciado(j) && j.definido)
+    .map(j => '<option value="'+j.id+'">'+esc(j.time1)+' × '+esc(j.time2)+' ('+esc(dataDia(j.data_hora))+')</option>').join('');
+  $('#selJogoTodos').innerHTML = '<option value="">Escolha um jogo iniciado/encerrado</option>'+opcoes;
+}
+
+$('#selJogoTodos').addEventListener('change', async e => {
+  const id = Number(e.target.value);
+  if (!id){ $('#palpitesTodos').innerHTML = ''; return; }
+  const j = jogos.find(x => x.id === id);
+  if (!j || !jogoIniciado(j)){ $('#palpitesTodos').innerHTML = '<p class="muted">Este jogo ainda não começou.</p>'; return; }
+  $('#palpitesTodos').innerHTML = '<p class="muted">Carregando...</p>';
+  const [{ data: palps }, { data: parts }] = await Promise.all([
+    db.from('palpites').select('participante_id, p1, p2').eq('jogo_id', id),
+    db.from('participantes').select('id, nome')
+  ]);
+  const nomes = {}; (parts || []).forEach(p => nomes[p.id] = p.nome);
+  const linhas = (palps || []).map(pl => {
+    const pts = j.encerrado ? calcPontos(pl.p1, pl.p2, j.placar1, j.placar2, j.fase) : null;
+    return { nome: nomes[pl.participante_id] || '?', p1: pl.p1, p2: pl.p2, pts };
+  }).sort((a,b) => (b.pts ?? -1) - (a.pts ?? -1) || a.nome.localeCompare(b.nome));
+  const placar = j.encerrado ? ' — placar final <b>'+j.placar1+'×'+j.placar2+'</b>' : ' — em andamento';
+  $('#palpitesTodos').innerHTML = '<br><p class="muted">'+esc(j.time1)+' × '+esc(j.time2)+placar+'</p><br>'+
+    '<table><thead><tr><th>Participante</th><th style="text-align:center">Palpite</th><th style="text-align:right">Pontos</th></tr></thead><tbody>'+
+    (linhas.length ? linhas.map(l =>
+      '<tr><td>'+esc(l.nome)+'</td><td style="text-align:center"><b>'+l.p1+'×'+l.p2+'</b></td>'+
+      '<td style="text-align:right">'+(l.pts === null ? '–' : '<span class="pontos-pill '+classePontos(l.pts, j.fase)+'">+'+l.pts+'</span>')+'</td></tr>').join('')
+      : '<tr><td colspan="3" class="muted">Ninguém palpitou neste jogo.</td></tr>')+
+    '</tbody></table>';
+});
+
+/* ============================================================
+   ABA ADMIN
+   ============================================================ */
+$('#btnAdminEntrar').addEventListener('click', () => {
+  if ($('#inAdminSenha').value === ADMIN_PASS){
+    adminOK = true;
+    $('#adminLogin').classList.add('hidden');
+    $('#adminPainel').classList.remove('hidden');
+    renderAdmin();
+  } else aviso($('#adminAviso'), 'Senha incorreta.');
+});
+$('#inAdminSenha').addEventListener('keydown', e => { if(e.key==='Enter') $('#btnAdminEntrar').click(); });
+$('#btnAdminSair').addEventListener('click', () => {
+  adminOK = false;
+  $('#adminPainel').classList.add('hidden');
+  $('#adminLogin').classList.remove('hidden');
+  $('#inAdminSenha').value = '';
+});
+$('#selFaseAdmin').addEventListener('change', renderAdminResultados);
+
+async function renderAdmin(){
+  await carregarJogos();
+  renderAdminResultados();
+  renderAdminMataMata();
+  renderAdminParticipantes();
+}
+
+function renderAdminResultados(){
+  const fase = $('#selFaseAdmin').value;
+  const lista = jogos.filter(j => j.fase === fase);
+  $('#adminResultados').innerHTML = lista.map(j =>
+    '<div class="admin-jogo">'+
+      '<div class="linha1"><span>'+bandeira(j.time1)+' <b>'+esc(j.time1)+'</b> × <b>'+esc(j.time2)+'</b> '+bandeira(j.time2)+'</span>'+
+      '<span class="muted">'+esc(dataDia(j.data_hora))+' '+dataHora(j.data_hora)+(j.encerrado?' · ✅ encerrado':'')+'</span></div>'+
+      '<div class="admin-placar">'+
+        '<input type="number" min="0" max="20" inputmode="numeric" id="res1-'+j.id+'" value="'+(j.placar1 ?? '')+'" placeholder="0">'+
+        '<span class="placar-x">×</span>'+
+        '<input type="number" min="0" max="20" inputmode="numeric" id="res2-'+j.id+'" value="'+(j.placar2 ?? '')+'" placeholder="0">'+
+        '<button class="btn btn-verde btn-mini" data-acao="salvarResultado" data-id="'+j.id+'">Salvar e encerrar</button>'+
+        (j.encerrado ? '<button class="btn btn-fantasma btn-mini" data-acao="reabrir" data-id="'+j.id+'">Reabrir</button>' : '')+
+      '</div></div>').join('');
+}
+
+function renderAdminMataMata(){
+  const lista = jogos.filter(j => j.fase !== 'grupos');
+  $('#adminMataMata').innerHTML = lista.map(j => {
+    const dt = new Date(j.data_hora);
+    const local = new Date(dt.getTime() - dt.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    return '<div class="admin-jogo">'+
+      '<div class="linha1"><span class="badge b-mata">'+esc(FASES[j.fase].nome)+'</span>'+
+      '<span class="muted">'+(j.definido ? '✅ definido' : '⏳ a definir')+'</span></div>'+
+      '<div class="admin-edit"><input type="text" id="t1-'+j.id+'" value="'+esc(j.time1)+'" placeholder="Time 1">'+
+      '<input type="text" id="b1-'+j.id+'" value="'+esc(j.band1)+'" placeholder="🏳️"></div>'+
+      '<div class="admin-edit"><input type="text" id="t2-'+j.id+'" value="'+esc(j.time2)+'" placeholder="Time 2">'+
+      '<input type="text" id="b2-'+j.id+'" value="'+esc(j.band2)+'" placeholder="🏳️"></div>'+
+      '<input type="datetime-local" id="dt-'+j.id+'" value="'+local+'">'+
+      '<div class="admin-placar">'+
+        '<button class="btn btn-dourado btn-mini" data-acao="salvarTimes" data-id="'+j.id+'" data-def="1">Salvar e liberar palpites</button>'+
+        '<button class="btn btn-fantasma btn-mini" data-acao="salvarTimes" data-id="'+j.id+'" data-def="0">Salvar como "a definir"</button>'+
+      '</div></div>';
+  }).join('');
+}
+
+async function renderAdminParticipantes(){
+  const { data: parts } = await db.from('participantes').select('id, nome, criado_em').order('nome');
+  $('#adminParticipantes').innerHTML = (parts || []).map(p =>
+    '<div class="lista-part"><span><b>'+esc(p.nome)+'</b> <span class="muted">desde '+new Date(p.criado_em).toLocaleDateString('pt-BR')+'</span></span>'+
+    '<span style="display:flex;gap:6px">'+
+    '<button class="btn btn-fantasma btn-mini" data-acao="resetSenha" data-id="'+p.id+'" data-nome="'+esc(p.nome)+'">Nova senha</button>'+
+    '<button class="btn btn-vermelho btn-mini" data-acao="excluirPart" data-id="'+p.id+'" data-nome="'+esc(p.nome)+'">Excluir</button>'+
+    '</span></div>').join('') || '<p class="muted">Nenhum participante ainda.</p>';
+}
+
+/* ações do admin via delegação (sem onclick inline) */
+$('#abaAdmin').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-acao]');
+  if (!btn || !adminOK) return;
+  const id = Number(btn.dataset.id);
+  const acao = btn.dataset.acao;
+
+  if (acao === 'salvarResultado'){
+    const r1 = $('#res1-'+id).value, r2 = $('#res2-'+id).value;
+    if (r1 === '' || r2 === '') return alert('Informe os dois placares.');
+    const { error } = await db.from('jogos')
+      .update({ placar1: parseInt(r1,10), placar2: parseInt(r2,10), encerrado: true }).eq('id', id);
+    if (error) return alert('Erro ao salvar: '+error.message);
+    await renderAdmin(); await carregarStats(); renderJogos();
+  }
+  if (acao === 'reabrir'){
+    const { error } = await db.from('jogos').update({ encerrado: false }).eq('id', id);
+    if (error) return alert('Erro: '+error.message);
+    await renderAdmin(); await carregarStats(); renderJogos();
+  }
+  if (acao === 'salvarTimes'){
+    const novo = {
+      time1: $('#t1-'+id).value.trim() || 'A definir',
+      time2: $('#t2-'+id).value.trim() || 'A definir',
+      band1: $('#b1-'+id).value.trim() || '❓',
+      band2: $('#b2-'+id).value.trim() || '❓',
+      definido: btn.dataset.def === '1'
+    };
+    const dt = $('#dt-'+id).value;
+    if (dt) novo.data_hora = new Date(dt).toISOString();
+    const { error } = await db.from('jogos').update(novo).eq('id', id);
+    if (error) return alert('Erro: '+error.message);
+    await renderAdmin(); renderJogos();
+  }
+  if (acao === 'resetSenha'){
+    const nova = prompt('Nova senha para '+btn.dataset.nome+':');
+    if (!nova || nova.length < 4) return alert('Senha muito curta (mínimo 4).');
+    const hash = await hashSenha(nova);
+    const { error } = await db.from('participantes').update({ senha_hash: hash }).eq('id', btn.dataset.id);
+    if (error) return alert('Erro: '+error.message);
+    alert('Senha redefinida!');
+  }
+  if (acao === 'excluirPart'){
+    if (!confirm('Excluir '+btn.dataset.nome+' e todos os seus palpites?')) return;
+    const { error } = await db.from('participantes').delete().eq('id', btn.dataset.id);
+    if (error) return alert('Erro: '+error.message);
+    await renderAdminParticipantes(); await carregarStats();
+  }
+});
+</script>
+</body>
+</html>

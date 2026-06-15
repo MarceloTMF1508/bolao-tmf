@@ -1,0 +1,70 @@
+-- ============================================================
+--  BOLÃO TMF / TEM AGRO  ·  Setup do banco (Supabase / Postgres)
+--  Cole tudo no SQL Editor do Supabase e clique em RUN.
+-- ============================================================
+
+-- ---------- 1. PARTICIPANTES ----------
+create table if not exists participantes (
+  id         bigint generated always as identity primary key,
+  nome       text not null,
+  senha_hash text not null,
+  criado_em  timestamptz not null default now()
+);
+
+-- ---------- 2. JOGOS ----------
+create table if not exists jogos (
+  id        bigint generated always as identity primary key,
+  fase      text not null,            -- grupos | dezesseis | oitavas | quartas | semi | terceiro | final
+  grupo     text,                     -- ex.: 'A' (só na fase de grupos)
+  time1     text not null,
+  time2     text not null,
+  band1     text default '❓',         -- emoji da bandeira (usado no mata-mata)
+  band2     text default '❓',
+  data_hora timestamptz not null,     -- data e hora do jogo (palpites fecham aqui)
+  placar1   int,                      -- resultado real (preenchido pelo admin)
+  placar2   int,
+  definido  boolean not null default true,   -- false = "a definir" (esconde o jogo)
+  encerrado boolean not null default false   -- true = jogo pontuado
+);
+
+-- ---------- 3. PALPITES ----------
+create table if not exists palpites (
+  id              bigint generated always as identity primary key,
+  jogo_id         bigint not null references jogos(id) on delete cascade,
+  participante_id bigint not null references participantes(id) on delete cascade,
+  p1              int not null,
+  p2              int not null,
+  atualizado_em   timestamptz not null default now(),
+  unique (jogo_id, participante_id)   -- 1 palpite por pessoa por jogo (necessário p/ o "salvar")
+);
+
+-- índices auxiliares (opcional, ajuda no ranking)
+create index if not exists idx_palpites_jogo on palpites(jogo_id);
+create index if not exists idx_palpites_part on palpites(participante_id);
+
+-- ============================================================
+--  4. SEGURANÇA (RLS)
+--  O app usa a chave anon direto no navegador, então o "anon"
+--  precisa poder ler e gravar. As políticas abaixo liberam tudo.
+--  (Adequado para um bolão entre colegas — veja a observação no chat.)
+-- ============================================================
+alter table participantes enable row level security;
+alter table jogos         enable row level security;
+alter table palpites      enable row level security;
+
+create policy "bolao_part_all" on participantes for all using (true) with check (true);
+create policy "bolao_jogos_all" on jogos        for all using (true) with check (true);
+create policy "bolao_palp_all" on palpites      for all using (true) with check (true);
+
+-- ============================================================
+--  5. EXEMPLO de jogos (apague e troque pelos seus)
+--  fase de grupos: definido=true. mata-mata: definido=false até sair o classificado.
+-- ============================================================
+insert into jogos (fase, grupo, time1, time2, data_hora, definido) values
+  ('grupos','A','Brasil','México',       '2026-06-11 16:00-03', true),
+  ('grupos','A','Canadá','Marrocos',     '2026-06-11 19:00-03', true),
+  ('grupos','B','Argentina','Croácia',   '2026-06-12 16:00-03', true);
+
+-- exemplo de jogo de mata-mata ainda "a definir":
+insert into jogos (fase, time1, time2, band1, band2, data_hora, definido) values
+  ('final','A definir','A definir','❓','❓','2026-07-19 16:00-03', false);

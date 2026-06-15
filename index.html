@@ -726,31 +726,40 @@ let cacheRanking = null;
 
 async function renderRanking(){
   $('#tbodyRanking').innerHTML = '<tr><td colspan="5" class="muted">Calculando...</td></tr>';
-  const [{ data: parts }, { data: palps }] = await Promise.all([
+  const [{ data: parts }, { data: palps }, iniciaisRes] = await Promise.all([
     db.from('participantes').select('id, nome').order('nome'),
-    db.from('palpites').select('jogo_id, participante_id, p1, p2')
+    db.from('palpites').select('jogo_id, participante_id, p1, p2'),
+    db.from('pontos_iniciais').select('participante_id, pontos')   // pontos importados do app antigo
   ]);
   await carregarJogos();
   const mapaJogos = {}; jogos.forEach(j => mapaJogos[j.id] = j);
 
+  // mapa participante_id -> pontos_iniciais (tabela opcional; se não existir, soma 0)
+  const mapaIniciais = {};
+  if (iniciaisRes && !iniciaisRes.error){
+    (iniciaisRes.data || []).forEach(r => mapaIniciais[r.participante_id] = Number(r.pontos) || 0);
+  }
+
   const linhas = (parts || []).map(p => {
-    let pontos = 0, exatos = 0, feitos = 0;
+    let pontosPalpites = 0, exatos = 0, feitos = 0;
     (palps || []).forEach(pl => {
       if (pl.participante_id !== p.id) return;
       feitos++;
       const j = mapaJogos[pl.jogo_id];
       if (!j || !j.encerrado) return;
       const pts = calcPontos(pl.p1, pl.p2, j.placar1, j.placar2, j.fase);
-      pontos += pts;
+      pontosPalpites += pts;
       if (pl.p1 === j.placar1 && pl.p2 === j.placar2) exatos++;
     });
-    return { nome: p.nome, pontos, exatos, feitos };
+    const iniciais = mapaIniciais[p.id] || 0;
+    return { nome: p.nome, pontos: pontosPalpites + iniciais, pontosPalpites, iniciais, exatos, feitos };
   }).sort((a,b) => b.pontos - a.pontos || b.exatos - a.exatos || a.nome.localeCompare(b.nome));
 
   cacheRanking = linhas;
   const medalha = i => i===0 ? '🥇' : i===1 ? '🥈' : i===2 ? '🥉' : (i+1)+'º';
   $('#tbodyRanking').innerHTML = linhas.length ? linhas.map((l,i) =>
-    '<tr><td class="pos pos-'+(i+1)+'">'+medalha(i)+'</td><td><b>'+esc(l.nome)+'</b></td>'+
+    '<tr><td class="pos pos-'+(i+1)+'">'+medalha(i)+'</td>'+
+    '<td><b>'+esc(l.nome)+'</b>'+(l.iniciais ? ' <span class="muted" style="font-size:11px">(+'+l.iniciais+' imp.)</span>' : '')+'</td>'+
     '<td style="text-align:center">'+l.exatos+'</td><td style="text-align:center">'+l.feitos+'</td>'+
     '<td class="pts">'+l.pontos+'</td></tr>').join('')
     : '<tr><td colspan="5" class="muted">Nenhum participante ainda.</td></tr>';
@@ -760,8 +769,8 @@ async function renderRanking(){
 
 $('#btnCSV').addEventListener('click', () => {
   if (!cacheRanking) return;
-  let csv = 'Posicao;Participante;Placares exatos;Palpites feitos;Pontos\n';
-  cacheRanking.forEach((l,i) => csv += (i+1)+';'+l.nome+';'+l.exatos+';'+l.feitos+';'+l.pontos+'\n');
+  let csv = 'Posicao;Participante;Placares exatos;Palpites feitos;Pontos importados;Pontos totais\n';
+  cacheRanking.forEach((l,i) => csv += (i+1)+';'+l.nome+';'+l.exatos+';'+l.feitos+';'+(l.iniciais||0)+';'+l.pontos+'\n');
   const blob = new Blob(['\uFEFF'+csv], { type:'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

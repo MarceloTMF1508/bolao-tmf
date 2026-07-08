@@ -724,11 +724,27 @@ async function salvarPalpite(jogoId){
    ============================================================ */
 let cacheRanking = null;
 
+/* Busca TODAS as linhas de uma tabela, em páginas de 1000 (o Supabase
+   limita cada consulta a 1000 linhas por padrão). Sem isso, com +1000
+   palpites o ranking fica incompleto e "não soma". */
+async function buscarTudo(tabela, colunas){
+  const passo = 1000;
+  let ini = 0, todos = [];
+  while (true){
+    const { data, error } = await db.from(tabela).select(colunas).range(ini, ini + passo - 1);
+    if (error){ console.error(error); break; }
+    todos = todos.concat(data || []);
+    if (!data || data.length < passo) break;
+    ini += passo;
+  }
+  return todos;
+}
+
 async function renderRanking(){
   $('#tbodyRanking').innerHTML = '<tr><td colspan="5" class="muted">Calculando...</td></tr>';
-  const [{ data: parts }, { data: palps }, iniciaisRes] = await Promise.all([
+  const [{ data: parts }, palps, iniciaisRes] = await Promise.all([
     db.from('participantes').select('id, nome').order('nome'),
-    db.from('palpites').select('jogo_id, participante_id, p1, p2'),
+    buscarTudo('palpites', 'jogo_id, participante_id, p1, p2'),   // paginado: pega TODOS os palpites
     db.from('pontos_iniciais').select('participante_id, pontos')   // pontos importados do app antigo
   ]);
   await carregarJogos();
